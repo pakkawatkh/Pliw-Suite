@@ -11,7 +11,7 @@ BUNDLE_ID="com.local.pliw-suite"
 VERSION="0.2.0"
 BUILD_NUM="2"
 SIGN_IDENTITY="PliwDeveloper"
-MANIFEST_URL="${MODULES_MANIFEST_URL:-file://$PROJECT_DIR/.build/modules/manifest.json}"
+MANIFEST_URL="${MODULES_MANIFEST_URL:-https://github.com/pakkawatkh/Pliw-Suite/releases/latest/download/manifest.json}"
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 

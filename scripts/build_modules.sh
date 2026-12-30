@@ -90,10 +90,11 @@ build_bundle "pliw-face"    "PliwFacePlugin"    "PliwFacePluginEntry"    "$PROJE
 build_bundle "pliw-mix"     "PliwMixPlugin"     "PliwMixPluginEntry"     "$PROJECT_DIR/../Pliw-Mix/Resources/AppIcon.icns"
 build_bundle "pliw-notch"   "PliwNotchPlugin"   "PliwNotchPluginEntry"   "$PROJECT_DIR/../Pliw-Notch/Resources/AppIcon.icns"
 
-# Generate manifest.json with real byte sizes and SHA-256 checksums
-python3 - "$OUT_DIR" "$VERSION" <<'PY'
+# Generate manifest.json with real byte sizes, SHA-256 checksums, and optional remote downloadURL
+BASE_URL="${MODULES_BASE_URL:-https://github.com/pakkawatkh/Pliw-Suite/releases/download/modules-v${VERSION}}"
+python3 - "$OUT_DIR" "$VERSION" "$BASE_URL" <<'PY'
 import hashlib, json, os, sys
-out_dir, version = sys.argv[1], sys.argv[2]
+out_dir, version, base_url = sys.argv[1], sys.argv[2], sys.argv[3].rstrip("/")
 ids = ["monkey-tools", "pliw-pad", "pliw-face", "pliw-mix", "pliw-notch"]
 modules = []
 for mid in ids:
@@ -104,13 +105,16 @@ for mid in ids:
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(65536), b""):
             h.update(chunk)
-    modules.append({
+    entry = {
         "id": mid,
         "version": version,
         "sizeBytes": size,
         "sha256": h.hexdigest(),
         "filename": fn,
-    })
+    }
+    if base_url:
+        entry["downloadURL"] = f"{base_url}/{fn}"
+    modules.append(entry)
 manifest_path = os.path.join(out_dir, "manifest.json")
 with open(manifest_path, "w", encoding="utf-8") as f:
     json.dump({"schemaVersion": 1, "modules": modules}, f, indent=2)

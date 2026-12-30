@@ -31,7 +31,7 @@ final class ModuleDownloadManager: ObservableObject {
                   let url = URL(string: bundledPath) {
             self.manifestSourceURL = url
         } else {
-            self.manifestSourceURL = URL(string: "https://pakkawatkh.github.io/public/pliw-suite/modules/manifest.json")!
+            self.manifestSourceURL = URL(string: "https://github.com/pakkawatkh/Pliw-Suite/releases/latest/download/manifest.json")!
         }
 
         try? fileManager.createDirectory(at: self.modulesDirectory, withIntermediateDirectories: true)
