@@ -1,3 +1,4 @@
+import ServiceManagement
 import SwiftUI
 import PliwSuiteCore
 
@@ -119,6 +120,24 @@ struct SuitePopoverView: View {
 
     private func footer(lang: SuiteLanguage) -> some View {
         HStack {
+            Toggle(
+                SuiteL10n.t("เปิดตอนเปิดเครื่อง", "Launch at login", lang: lang),
+                isOn: Binding(
+                    get: { SMAppService.mainApp.status == .enabled },
+                    set: { enabled in
+                        if enabled {
+                            try? SMAppService.mainApp.register()
+                        } else {
+                            try? SMAppService.mainApp.unregister()
+                        }
+                        manager.refreshStats()
+                    }
+                )
+            )
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
             Spacer()
             Button(SuiteL10n.t("ปิดแอป", "Quit", lang: lang)) {
                 onQuit()
