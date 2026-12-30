@@ -59,3 +59,26 @@ public enum ModuleIntegrity {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 }
+
+public enum ModuleVersionComparator {
+    public static func isNewer(_ remote: String, than local: String) -> Bool {
+        let r = parse(remote)
+        let l = parse(local)
+        let count = max(r.count, l.count)
+        for i in 0..<count {
+            let rv = i < r.count ? r[i] : 0
+            let lv = i < l.count ? l[i] : 0
+            if rv != lv {
+                return rv > lv
+            }
+        }
+        return false
+    }
+
+    private static func parse(_ raw: String) -> [Int] {
+        raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "vV"))
+            .split(separator: ".")
+            .map { Int($0.prefix(while: { $0.isNumber })) ?? 0 }
+    }
+}

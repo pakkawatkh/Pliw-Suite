@@ -31,9 +31,6 @@ struct SuitePopoverView: View {
         .onAppear {
             manager.refreshStats()
             downloader.refreshInstalledStates()
-            Task {
-                await downloader.loadManifest()
-            }
         }
     }
 
@@ -260,9 +257,23 @@ struct SuitePopoverView: View {
 
             Spacer()
 
-            Text(downloader.totalInstalledSizeFormatted())
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
+            Button {
+                Task {
+                    await downloader.checkForUpdatesManually(lang: lang)
+                }
+            } label: {
+                if downloader.isCheckingUpdates {
+                    ProgressView()
+                        .controlSize(.small)
+                        .scaleEffect(0.65)
+                } else {
+                    Text(SuiteL10n.t("เช็กอัปเดต", "Check", lang: lang))
+                        .font(.system(size: 11.5, weight: .medium))
+                }
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(downloader.isCheckingUpdates)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -272,6 +283,20 @@ struct SuitePopoverView: View {
         let installedFeatures = PliwFeatureID.allCases.filter { downloader.isInstalled($0) }
 
         return VStack(spacing: 0) {
+            if let status = downloader.checkStatusText {
+                HStack {
+                    Text(status)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text(downloader.totalInstalledSizeFormatted())
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+            }
+
             if let target = pendingDeleteFeature {
                 deleteConfirmationCard(for: target, lang: lang)
                     .padding(12)
@@ -290,25 +315,44 @@ struct SuitePopoverView: View {
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(installedFeatures) { feature in
+                            let ver = downloader.installedVersion(for: feature) ?? "0.1.0"
+                            let hasUpdate = downloader.hasUpdate(for: feature)
+                            let state = downloader.state(for: feature)
+
                             HStack(spacing: 10) {
                                 featureIcon(feature, dimmed: false)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(feature.title(lang: lang))
                                         .font(.system(size: 13, weight: .medium))
-                                    Text(downloader.formattedInstalledSize(for: feature))
+                                    Text("v\(ver) • \(downloader.formattedInstalledSize(for: feature))")
                                         .font(.system(size: 11, design: .monospaced))
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                Button {
-                                    pendingDeleteFeature = feature
-                                } label: {
-                                    Text(SuiteL10n.t("ลบ", "Remove", lang: lang))
-                                        .font(.system(size: 11.5, weight: .medium))
-                                        .foregroundStyle(.red)
+                                if case .downloading(let progress) = state {
+                                    ProgressView(value: progress)
+                                        .frame(width: 48)
+                                } else {
+                                    if hasUpdate {
+                                        Button {
+                                            manager.updateFeature(feature)
+                                        } label: {
+                                            Text(SuiteL10n.t("อัปเดต", "Update", lang: lang))
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                        .controlSize(.small)
+                                    }
+                                    Button {
+                                        pendingDeleteFeature = feature
+                                    } label: {
+                                        Text(SuiteL10n.t("ลบ", "Remove", lang: lang))
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(.red)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)

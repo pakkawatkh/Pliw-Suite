@@ -6,6 +6,8 @@ import PliwSuiteCore
 final class ModuleDownloadManager: ObservableObject {
     @Published private(set) var manifest: [PliwFeatureID: ModulePackInfo] = [:]
     @Published private(set) var states: [PliwFeatureID: ModuleInstallState] = [:]
+    @Published private(set) var isCheckingUpdates = false
+    @Published private(set) var checkStatusText: String?
 
     let modulesDirectory: URL
     private let fileManager = FileManager.default
@@ -112,13 +114,52 @@ final class ModuleDownloadManager: ObservableObject {
         }
     }
 
-    func loadManifest() async {
+    func installedVersion(for feature: PliwFeatureID) -> String? {
+        let plistURL = bundleURL(for: feature).appendingPathComponent("Contents/Info.plist")
+        guard let dict = NSDictionary(contentsOf: plistURL),
+              let ver = dict["CFBundleShortVersionString"] as? String else {
+            return nil
+        }
+        return ver
+    }
+
+    func hasUpdate(for feature: PliwFeatureID) -> Bool {
+        guard let local = installedVersion(for: feature),
+              let remote = manifest[feature]?.version else {
+            return false
+        }
+        return ModuleVersionComparator.isNewer(remote, than: local)
+    }
+
+    func checkForUpdatesManually(lang: SuiteLanguage) async {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        checkStatusText = nil
+        let ok = await loadManifest()
+        isCheckingUpdates = false
+
+        guard ok else {
+            checkStatusText = SuiteL10n.t("เช็กไม่สำเร็จ", "Check failed", lang: lang)
+            return
+        }
+        let updates = PliwFeatureID.allCases.filter { hasUpdate(for: $0) }.count
+        if updates > 0 {
+            checkStatusText = SuiteL10n.t("มีอัปเดต \(updates) รายการ", "\(updates) update(s) available", lang: lang)
+        } else {
+            checkStatusText = SuiteL10n.t("ล่าสุดทุกตัวแล้ว", "All up to date", lang: lang)
+        }
+    }
+
+    @discardableResult
+    func loadManifest() async -> Bool {
         do {
             let data: Data
             if manifestSourceURL.isFileURL {
                 data = try Data(contentsOf: manifestSourceURL)
             } else {
-                let (fetched, _) = try await URLSession.shared.data(from: manifestSourceURL)
+                var request = URLRequest(url: manifestSourceURL)
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                let (fetched, _) = try await URLSession.shared.data(for: request)
                 data = fetched
             }
             let decoded = try JSONDecoder().decode(ModulePackManifest.self, from: data)
@@ -129,19 +170,20 @@ final class ModuleDownloadManager: ObservableObject {
                 }
             }
             self.manifest = map
+            return true
         } catch {
-            // Keep existing manifest if offline
+            return false
         }
     }
 
-    func downloadModule(_ feature: PliwFeatureID) {
+    func downloadModule(_ feature: PliwFeatureID, onInstalled: (@MainActor () -> Void)? = nil) {
         if case .downloading = state(for: feature) { return }
         states[feature] = .downloading(progress: 0.05)
 
         let task = Task { [weak self] in
             guard let self else { return }
             if self.manifest[feature] == nil {
-                await self.loadManifest()
+                _ = await self.loadManifest()
             }
             guard let info = self.manifest[feature] else {
                 self.states[feature] = .failed("Manifest not found")
@@ -205,6 +247,7 @@ final class ModuleDownloadManager: ObservableObject {
 
                 self.states[feature] = .installed
                 self.activeTasks[feature] = nil
+                onInstalled?()
             } catch is CancellationError {
                 self.states[feature] = self.isInstalled(feature) ? .installed : .notInstalled
                 self.activeTasks[feature] = nil

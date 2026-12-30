@@ -33,9 +33,6 @@ final class ModuleManager: ObservableObject {
 
     func startEnabledModules() {
         downloader.refreshInstalledStates()
-        Task {
-            await downloader.loadManifest()
-        }
         for feature in PliwFeatureID.allCases where config.isEnabled(feature) {
             if downloader.isInstalled(feature) {
                 startModule(feature)
@@ -70,6 +67,30 @@ final class ModuleManager: ObservableObject {
             clearModuleUserData(for: feature)
         }
         refreshStats()
+    }
+
+    func updateFeature(_ feature: PliwFeatureID) {
+        let wasLoadedInMemory = (loadedBundles[feature] != nil)
+        stopModule(feature)
+        downloader.downloadModule(feature) { [weak self] in
+            guard let self else { return }
+            if wasLoadedInMemory {
+                // Relaunch host so macOS loads the updated binary cleanly into memory
+                self.relaunchSelf()
+            } else if self.config.isEnabled(feature) {
+                self.startModule(feature)
+            }
+            self.refreshStats()
+        }
+    }
+
+    private func relaunchSelf() {
+        let appURL = Bundle.main.bundleURL
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.arguments = ["-c", "sleep 0.4 && open \"\(appURL.path)\""]
+        try? proc.run()
+        NSApp.terminate(nil)
     }
 
     private func clearModuleUserData(for feature: PliwFeatureID) {
