@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Darwin
 import Foundation
 import MonkeyTools
@@ -21,9 +22,16 @@ final class ModuleManager: ObservableObject {
 
     @Published private(set) var activeCount: Int = 0
     @Published private(set) var memoryMB: Double = 0
+    private var cancellables = Set<AnyCancellable>()
 
     init(config: SuiteConfig) {
         self.config = config
+        config.$language
+            .dropFirst()
+            .sink { [weak self] lang in
+                self?.syncLanguageToActiveModules(lang)
+            }
+            .store(in: &cancellables)
     }
 
     func startEnabledModules() {
@@ -91,27 +99,42 @@ final class ModuleManager: ObservableObject {
         memoryMB = Self.currentMemoryFootprintMB()
     }
 
+    private func syncLanguageToActiveModules(_ lang: SuiteLanguage) {
+        let code = lang.rawValue
+        monkeyTools?.setLanguageCode(code)
+        pliwPad?.setLanguageCode(code)
+        pliwFace?.setLanguageCode(code)
+        pliwMix?.setLanguageCode(code)
+        pliwNotch?.setLanguageCode(code)
+    }
+
     private func startModule(_ feature: PliwFeatureID) {
+        let langCode = config.language.rawValue
         switch feature {
         case .monkeyTools:
             let runtime = monkeyTools ?? MonkeyToolsRuntime()
             monkeyTools = runtime
+            runtime.setLanguageCode(langCode)
             runtime.start(showStatusItem: false)
         case .pliwPad:
             let runtime = pliwPad ?? PliwPadRuntime()
             pliwPad = runtime
+            runtime.setLanguageCode(langCode)
             runtime.start()
         case .pliwFace:
             let runtime = pliwFace ?? PliwFaceRuntime()
             pliwFace = runtime
+            runtime.setLanguageCode(langCode)
             runtime.start()
         case .pliwMix:
             let runtime = pliwMix ?? PliwMixRuntime()
             pliwMix = runtime
+            runtime.setLanguageCode(langCode)
             runtime.start()
         case .pliwNotch:
             let runtime = pliwNotch ?? PliwNotchRuntime()
             pliwNotch = runtime
+            runtime.setLanguageCode(langCode)
             runtime.start()
         }
     }
