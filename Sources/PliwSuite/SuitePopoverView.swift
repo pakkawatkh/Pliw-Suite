@@ -69,14 +69,24 @@ struct SuitePopoverView: View {
         )
 
         return HStack(spacing: 10) {
-            Image(systemName: feature.iconName)
-                .font(.system(size: 15, weight: .medium))
-                .frame(width: 28, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 7)
-                        .fill(isOn.wrappedValue ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.1))
-                )
-                .foregroundStyle(isOn.wrappedValue ? Color.accentColor : Color.secondary)
+            if let url = Bundle.main.url(forResource: feature.iconResourceName, withExtension: "icns", subdirectory: "ModuleIcons"),
+               let appIcon = NSImage(contentsOf: url) {
+                Image(nsImage: appIcon)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 28, height: 28)
+                    .opacity(isOn.wrappedValue ? 1.0 : 0.55)
+            } else {
+                Image(systemName: feature.iconName)
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 28, height: 28)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7)
+                            .fill(isOn.wrappedValue ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.1))
+                    )
+                    .foregroundStyle(isOn.wrappedValue ? Color.accentColor : Color.secondary)
+            }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(feature.title(lang: lang))

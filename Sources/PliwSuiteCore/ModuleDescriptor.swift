@@ -19,6 +19,16 @@ public enum PliwFeatureID: String, CaseIterable, Identifiable, Codable, Sendable
         }
     }
 
+    public var iconResourceName: String {
+        switch self {
+        case .monkeyTools: return "MonkeyTools"
+        case .pliwPad: return "PliwPad"
+        case .pliwFace: return "PliwFace"
+        case .pliwMix: return "PliwMix"
+        case .pliwNotch: return "PliwNotch"
+        }
+    }
+
     public func title(lang: SuiteLanguage) -> String {
         switch self {
         case .monkeyTools: return "Monkey Tools"

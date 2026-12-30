@@ -31,6 +31,15 @@ if [ -d "$MLPACKAGE" ]; then
   xcrun coremlcompiler compile "$MLPACKAGE" "$APP_BUNDLE/Contents/Resources"
 fi
 
+# Bundle original app icons for all 5 modules
+ICONS_DIR="$APP_BUNDLE/Contents/Resources/ModuleIcons"
+mkdir -p "$ICONS_DIR"
+[ -f "$PROJECT_DIR/../Monkey-Tools/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Monkey-Tools/Resources/AppIcon.icns" "$ICONS_DIR/MonkeyTools.icns"
+[ -f "$PROJECT_DIR/../Pliw-Pad/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Pliw-Pad/Resources/AppIcon.icns" "$ICONS_DIR/PliwPad.icns"
+[ -f "$PROJECT_DIR/../Pliw-Face/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Pliw-Face/Resources/AppIcon.icns" "$ICONS_DIR/PliwFace.icns"
+[ -f "$PROJECT_DIR/../Pliw-Mix/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Pliw-Mix/Resources/AppIcon.icns" "$ICONS_DIR/PliwMix.icns"
+[ -f "$PROJECT_DIR/../Pliw-Notch/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Pliw-Notch/Resources/AppIcon.icns" "$ICONS_DIR/PliwNotch.icns"
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
