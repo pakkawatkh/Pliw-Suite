@@ -12,6 +12,7 @@ final class ModuleDownloadManager: ObservableObject {
     let modulesDirectory: URL
     private let fileManager = FileManager.default
     private var activeTasks: [PliwFeatureID: Task<Void, Never>] = [:]
+    private var iconThumbnailCache: [PliwFeatureID: NSImage] = [:]
 
     /// Local dev feed directory (checked first) and remote fallback URL.
     private let manifestSourceURL: URL
@@ -49,10 +50,22 @@ final class ModuleDownloadManager: ObservableObject {
     }
 
     func installedIcon(for feature: PliwFeatureID) -> NSImage? {
+        if let cached = iconThumbnailCache[feature] {
+            return cached
+        }
         let iconURL = bundleURL(for: feature)
             .appendingPathComponent("Contents/Resources/AppIcon.icns")
-        guard fileManager.fileExists(atPath: iconURL.path) else { return nil }
-        return NSImage(contentsOf: iconURL)
+        guard fileManager.fileExists(atPath: iconURL.path),
+              let full = NSImage(contentsOf: iconURL) else { return nil }
+        // Downscale once to 56x56 (28pt @2x) instead of keeping 1024x1024 bitmaps in CoreUI cache
+        let targetSize = NSSize(width: 56, height: 56)
+        let thumb = NSImage(size: targetSize)
+        thumb.lockFocus()
+        NSGraphicsContext.current?.imageInterpolation = .high
+        full.draw(in: NSRect(origin: .zero, size: targetSize), from: .zero, operation: .copy, fraction: 1.0)
+        thumb.unlockFocus()
+        iconThumbnailCache[feature] = thumb
+        return thumb
     }
 
     func installedSizeBytes(for feature: PliwFeatureID) -> Int64 {
@@ -267,6 +280,7 @@ final class ModuleDownloadManager: ObservableObject {
 
     func deleteModule(_ feature: PliwFeatureID) {
         cancelDownload(feature)
+        iconThumbnailCache.removeValue(forKey: feature)
         let url = bundleURL(for: feature)
         if fileManager.fileExists(atPath: url.path) {
             try? fileManager.removeItem(at: url)

@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 import PliwSuiteCore
 
@@ -70,8 +71,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         removeOutsideClickMonitor()
-        // Free SwiftUI backing store immediately when closed
+        // Free SwiftUI backing store immediately when closed and return empty malloc pages to OS
         popover.contentViewController = nil
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     private func removeOutsideClickMonitor() {

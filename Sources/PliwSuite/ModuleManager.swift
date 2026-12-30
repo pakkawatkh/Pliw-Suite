@@ -181,6 +181,7 @@ final class ModuleManager: ObservableObject {
     private func stopModule(_ feature: PliwFeatureID) {
         activePlugins[feature]?.stop()
         activePlugins.removeValue(forKey: feature)
+        malloc_zone_pressure_relief(nil, 0)
     }
 
     private func instantiatePlugin(for feature: PliwFeatureID) -> PliwModulePlugin? {
