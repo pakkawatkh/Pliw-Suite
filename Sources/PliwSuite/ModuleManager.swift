@@ -2,30 +2,27 @@ import AppKit
 import Combine
 import Darwin
 import Foundation
-import MonkeyTools
-import PliwClick
-import PliwFace
-import PliwMix
-import PliwNotch
 import PliwSuiteCore
+import PliwSuitePluginAPI
 
 @MainActor
 final class ModuleManager: ObservableObject {
     let config: SuiteConfig
+    let downloader: ModuleDownloadManager
 
-    // Lazy instances: stay nil when toggled OFF so zero memory/timers/taps are held.
-    private var monkeyTools: MonkeyToolsRuntime?
-    private var pliwPad: PliwPadRuntime?
-    private var pliwFace: PliwFaceRuntime?
-    private var pliwMix: PliwMixRuntime?
-    private var pliwNotch: PliwNotchRuntime?
+    // Dynamically loaded plugin instances (created only when installed + toggled ON)
+    private var loadedBundles: [PliwFeatureID: Bundle] = [:]
+    private var activePlugins: [PliwFeatureID: PliwModulePlugin] = [:]
 
     @Published private(set) var activeCount: Int = 0
     @Published private(set) var memoryMB: Double = 0
+    @Published private(set) var lastLoadError: String?
     private var cancellables = Set<AnyCancellable>()
 
-    init(config: SuiteConfig) {
+    init(config: SuiteConfig, downloader: ModuleDownloadManager? = nil) {
         self.config = config
+        self.downloader = downloader ?? ModuleDownloadManager()
+
         config.$language
             .dropFirst()
             .sink { [weak self] lang in
@@ -35,19 +32,40 @@ final class ModuleManager: ObservableObject {
     }
 
     func startEnabledModules() {
+        downloader.refreshInstalledStates()
+        Task {
+            await downloader.loadManifest()
+        }
         for feature in PliwFeatureID.allCases where config.isEnabled(feature) {
-            startModule(feature)
+            if downloader.isInstalled(feature) {
+                startModule(feature)
+            } else {
+                config.setEnabled(feature, false)
+            }
         }
         refreshStats()
     }
 
     func setFeature(_ feature: PliwFeatureID, enabled: Bool) {
-        config.setEnabled(feature, enabled)
         if enabled {
+            guard downloader.isInstalled(feature) else {
+                config.setEnabled(feature, false)
+                return
+            }
+            config.setEnabled(feature, true)
             startModule(feature)
         } else {
+            config.setEnabled(feature, false)
             stopModule(feature)
         }
+        refreshStats()
+    }
+
+    func deleteFeature(_ feature: PliwFeatureID) {
+        config.setEnabled(feature, false)
+        stopModule(feature)
+        loadedBundles.removeValue(forKey: feature)
+        downloader.deleteModule(feature)
         refreshStats()
     }
 
@@ -59,104 +77,77 @@ final class ModuleManager: ObservableObject {
     }
 
     func openSettings(for feature: PliwFeatureID) {
+        guard downloader.isInstalled(feature) else { return }
         if !config.isEnabled(feature) {
             setFeature(feature, enabled: true)
         }
-        switch feature {
-        case .monkeyTools:
-            monkeyTools?.openSettings()
-        case .pliwPad:
-            pliwPad?.openSettings()
-        case .pliwFace:
-            pliwFace?.openSettings()
-        case .pliwMix:
-            pliwMix?.openMixerWindow()
-        case .pliwNotch:
-            pliwNotch?.openSettings()
-        }
-    }
-
-    func primaryAction(for feature: PliwFeatureID) {
-        if !config.isEnabled(feature) {
-            setFeature(feature, enabled: true)
-        }
-        switch feature {
-        case .monkeyTools:
-            monkeyTools?.toggleClipboardPanel()
-        case .pliwPad:
-            pliwPad?.openSettings()
-        case .pliwFace:
-            pliwFace?.openSettings()
-        case .pliwMix:
-            pliwMix?.openMixerWindow()
-        case .pliwNotch:
-            pliwNotch?.togglePanel()
-        }
+        activePlugins[feature]?.openSettings()
     }
 
     func refreshStats() {
-        activeCount = config.enabledFeatures.count
+        activeCount = activePlugins.count
         memoryMB = Self.currentMemoryFootprintMB()
     }
 
     private func syncLanguageToActiveModules(_ lang: SuiteLanguage) {
         let code = lang.rawValue
-        monkeyTools?.setLanguageCode(code)
-        pliwPad?.setLanguageCode(code)
-        pliwFace?.setLanguageCode(code)
-        pliwMix?.setLanguageCode(code)
-        pliwNotch?.setLanguageCode(code)
+        for plugin in activePlugins.values {
+            plugin.setLanguageCode(code)
+        }
     }
 
     private func startModule(_ feature: PliwFeatureID) {
-        let langCode = config.language.rawValue
-        switch feature {
-        case .monkeyTools:
-            let runtime = monkeyTools ?? MonkeyToolsRuntime()
-            monkeyTools = runtime
-            runtime.setLanguageCode(langCode)
-            runtime.start(showStatusItem: false)
-        case .pliwPad:
-            let runtime = pliwPad ?? PliwPadRuntime()
-            pliwPad = runtime
-            runtime.setLanguageCode(langCode)
-            runtime.start()
-        case .pliwFace:
-            let runtime = pliwFace ?? PliwFaceRuntime()
-            pliwFace = runtime
-            runtime.setLanguageCode(langCode)
-            runtime.start()
-        case .pliwMix:
-            let runtime = pliwMix ?? PliwMixRuntime()
-            pliwMix = runtime
-            runtime.setLanguageCode(langCode)
-            runtime.start()
-        case .pliwNotch:
-            let runtime = pliwNotch ?? PliwNotchRuntime()
-            pliwNotch = runtime
-            runtime.setLanguageCode(langCode)
-            runtime.start()
+        lastLoadError = nil
+        if let existing = activePlugins[feature] {
+            existing.setLanguageCode(config.language.rawValue)
+            existing.start()
+            return
         }
+
+        guard let plugin = instantiatePlugin(for: feature) else {
+            config.setEnabled(feature, false)
+            return
+        }
+        activePlugins[feature] = plugin
+        plugin.setLanguageCode(config.language.rawValue)
+        plugin.start()
     }
 
     private func stopModule(_ feature: PliwFeatureID) {
-        switch feature {
-        case .monkeyTools:
-            monkeyTools?.stop()
-            monkeyTools = nil
-        case .pliwPad:
-            pliwPad?.stop()
-            pliwPad = nil
-        case .pliwFace:
-            pliwFace?.stop()
-            pliwFace = nil
-        case .pliwMix:
-            pliwMix?.stop()
-            pliwMix = nil
-        case .pliwNotch:
-            pliwNotch?.stop()
-            pliwNotch = nil
+        activePlugins[feature]?.stop()
+        activePlugins.removeValue(forKey: feature)
+    }
+
+    private func instantiatePlugin(for feature: PliwFeatureID) -> PliwModulePlugin? {
+        let bundle: Bundle
+        if let cached = loadedBundles[feature] {
+            bundle = cached
+        } else {
+            let url = downloader.bundleURL(for: feature)
+            guard let opened = Bundle(url: url) else {
+                lastLoadError = "Cannot open bundle for \(feature.rawValue)"
+                return nil
+            }
+            do {
+                try opened.loadAndReturnError()
+            } catch {
+                lastLoadError = error.localizedDescription
+                return nil
+            }
+            loadedBundles[feature] = opened
+            bundle = opened
         }
+
+        guard let principalType = bundle.principalClass as? NSObject.Type else {
+            lastLoadError = "Missing principal class in \(feature.rawValue)"
+            return nil
+        }
+        let instance = principalType.init()
+        guard let plugin = instance as? PliwModulePlugin else {
+            lastLoadError = "Principal class does not conform to PliwModulePlugin"
+            return nil
+        }
+        return plugin
     }
 
     static func currentMemoryFootprintMB() -> Double {

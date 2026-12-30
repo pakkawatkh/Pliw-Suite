@@ -44,6 +44,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         // Lazy-build SwiftUI hosting view on open; released on close to keep idle RAM minimal.
         let view = SuitePopoverView(
             manager: manager,
+            downloader: manager.downloader,
             config: manager.config,
             onClosePopover: { [weak self] in self?.closePopover() },
             onQuit: { NSApp.terminate(nil) }

@@ -4,6 +4,7 @@ import PliwSuiteCore
 
 struct SuitePopoverView: View {
     @ObservedObject var manager: ModuleManager
+    @ObservedObject var downloader: ModuleDownloadManager
     @ObservedObject var config: SuiteConfig
     let onClosePopover: () -> Void
     let onQuit: () -> Void
@@ -15,19 +16,30 @@ struct SuitePopoverView: View {
             Divider()
             ScrollView {
                 VStack(spacing: 8) {
+                    if let err = manager.lastLoadError {
+                        Text(err)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 4)
+                    }
                     ForEach(PliwFeatureID.allCases) { feature in
                         featureRow(feature, lang: lang)
                     }
                 }
                 .padding(12)
             }
-            .frame(maxHeight: 360)
+            .frame(maxHeight: 380)
             Divider()
             footer(lang: lang)
         }
-        .frame(width: 340)
+        .frame(width: 356)
         .onAppear {
             manager.refreshStats()
+            downloader.refreshInstalledStates()
+            Task {
+                await downloader.loadManifest()
+            }
         }
     }
 
@@ -71,62 +83,117 @@ struct SuitePopoverView: View {
     }
 
     private func featureRow(_ feature: PliwFeatureID, lang: SuiteLanguage) -> some View {
+        let installState = downloader.state(for: feature)
         let isOn = Binding<Bool>(
             get: { config.isEnabled(feature) },
             set: { manager.setFeature(feature, enabled: $0) }
         )
 
         return HStack(spacing: 10) {
-            if let url = Bundle.main.url(forResource: feature.iconResourceName, withExtension: "icns", subdirectory: "ModuleIcons"),
-               let appIcon = NSImage(contentsOf: url) {
+            if let appIcon = downloader.installedIcon(for: feature) {
                 Image(nsImage: appIcon)
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 28, height: 28)
-                    .opacity(isOn.wrappedValue ? 1.0 : 0.55)
+                    .opacity(isOn.wrappedValue ? 1.0 : 0.6)
             } else {
                 Image(systemName: feature.iconName)
                     .font(.system(size: 15, weight: .medium))
                     .frame(width: 28, height: 28)
                     .background(
                         RoundedRectangle(cornerRadius: 7)
-                            .fill(isOn.wrappedValue ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.1))
+                            .fill(Color.secondary.opacity(0.12))
                     )
-                    .foregroundStyle(isOn.wrappedValue ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(feature.title(lang: lang))
                     .font(.system(size: 13, weight: .medium))
-                Text(feature.subtitle(lang: lang))
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if case .failed(let msg) = installState {
+                    Text(msg)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.red)
+                        .lineLimit(1)
+                } else {
+                    Text(feature.subtitle(lang: lang))
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
 
             Spacer(minLength: 4)
 
-            if isOn.wrappedValue {
+            switch installState {
+            case .notInstalled, .failed:
                 Button {
-                    onClosePopover()
-                    manager.openSettings(for: feature)
+                    downloader.downloadModule(feature)
                 } label: {
-                    Image(systemName: feature == .pliwMix ? "slider.horizontal.3" : "gearshape")
-                        .font(.system(size: 12))
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 11))
+                        if let sizeText = downloader.packInfo(for: feature)?.formattedSize {
+                            Text(sizeText)
+                                .font(.system(size: 11, weight: .medium))
+                        } else {
+                            Text(SuiteL10n.t("โหลด", "Get", lang: lang))
+                                .font(.system(size: 11, weight: .medium))
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+
+            case .downloading(let progress):
+                HStack(spacing: 6) {
+                    ProgressView(value: progress)
+                        .frame(width: 52)
+                    Button {
+                        downloader.cancelDownload(feature)
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                }
+
+            case .installed:
+                if isOn.wrappedValue {
+                    Button {
+                        onClosePopover()
+                        manager.openSettings(for: feature)
+                    } label: {
+                        Image(systemName: feature == .pliwMix ? "slider.horizontal.3" : "gearshape")
+                            .font(.system(size: 12))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(
+                        feature == .pliwMix
+                            ? SuiteL10n.t("ตัวปรับเสียง", "Mixer", lang: lang)
+                            : SuiteL10n.t("ตั้งค่า", "Settings", lang: lang)
+                    )
+                }
+
+                Button {
+                    manager.deleteFeature(feature)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
-                .help(
-                    feature == .pliwMix
-                        ? SuiteL10n.t("ตัวปรับเสียง", "Mixer", lang: lang)
-                        : SuiteL10n.t("ตั้งค่า", "Settings", lang: lang)
-                )
-            }
+                .help(SuiteL10n.t("ลบแพตช์", "Remove pack", lang: lang))
 
-            Toggle("", isOn: isOn)
-                .toggleStyle(.switch)
-                .controlSize(.small)
-                .labelsHidden()
+                Toggle("", isOn: isOn)
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+                    .labelsHidden()
+            }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)

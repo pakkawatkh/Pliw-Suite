@@ -8,21 +8,34 @@ cd "$PROJECT_DIR"
 APP_NAME="Pliw Suite"
 EXEC_NAME="pliw-suite"
 BUNDLE_ID="com.local.pliw-suite"
-VERSION="0.1.0"
-BUILD_NUM="1"
+VERSION="0.2.0"
+BUILD_NUM="2"
 SIGN_IDENTITY="PliwDeveloper"
+MANIFEST_URL="${MODULES_MANIFEST_URL:-file://$PROJECT_DIR/.build/modules/manifest.json}"
 
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
-echo "🔨 Building $APP_NAME (Release)..."
+echo "🔨 Building thin $APP_NAME host (Release)..."
 swift build -c release
 
-BIN_PATH="$(swift build -c release --show-bin-path)/$EXEC_NAME"
+BIN_DIR="$(swift build -c release --show-bin-path)"
+BIN_PATH="$BIN_DIR/$EXEC_NAME"
+API_DYLIB="$BIN_DIR/libPliwSuitePluginAPI.dylib"
+
 APP_BUNDLE="$PROJECT_DIR/.build/$APP_NAME.app"
 rm -rf "$APP_BUNDLE"
-mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources" "$APP_BUNDLE/Contents/Frameworks"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
+cp "$API_DYLIB" "$APP_BUNDLE/Contents/Frameworks/libPliwSuitePluginAPI.dylib"
+
+# Configure @rpath so host and dynamically loaded .bundle plugins resolve libPliwSuitePluginAPI.dylib
+install_name_tool -id "@executable_path/../Frameworks/libPliwSuitePluginAPI.dylib" "$APP_BUNDLE/Contents/Frameworks/libPliwSuitePluginAPI.dylib"
+OLD_API_DEP="$(otool -L "$APP_BUNDLE/Contents/MacOS/$EXEC_NAME" | awk '/libPliwSuitePluginAPI\.dylib/ {print $1}' | head -n 1 || true)"
+if [ -n "$OLD_API_DEP" ]; then
+  install_name_tool -change "$OLD_API_DEP" "@executable_path/../Frameworks/libPliwSuitePluginAPI.dylib" "$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
+fi
+install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_BUNDLE/Contents/MacOS/$EXEC_NAME" 2>/dev/null || true
 
 # Generate AppIcon.icns if missing, then copy into bundle
 if [ ! -f "$PROJECT_DIR/Resources/AppIcon.icns" ] && [ -f "$PROJECT_DIR/scripts/generate_icon.swift" ]; then
@@ -32,22 +45,6 @@ fi
 if [ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]; then
   cp "$PROJECT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 fi
-
-# Compile ArcFaceFP16.mlpackage from Pliw-Face if present
-MLPACKAGE="$PROJECT_DIR/../Pliw-Face/Resources/ArcFaceFP16.mlpackage"
-if [ -d "$MLPACKAGE" ]; then
-  echo "🧠 Compiling ArcFaceFP16.mlpackage..."
-  xcrun coremlcompiler compile "$MLPACKAGE" "$APP_BUNDLE/Contents/Resources"
-fi
-
-# Bundle original app icons for all 5 modules
-ICONS_DIR="$APP_BUNDLE/Contents/Resources/ModuleIcons"
-mkdir -p "$ICONS_DIR"
-[ -f "$PROJECT_DIR/../Monkey-Tools/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Monkey-Tools/Resources/AppIcon.icns" "$ICONS_DIR/MonkeyTools.icns"
-[ -f "$PROJECT_DIR/../Pliw-Pad/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Pliw-Pad/Resources/AppIcon.icns" "$ICONS_DIR/PliwPad.icns"
-[ -f "$PROJECT_DIR/../Pliw-Face/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Pliw-Face/Resources/AppIcon.icns" "$ICONS_DIR/PliwFace.icns"
-[ -f "$PROJECT_DIR/../Pliw-Mix/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Pliw-Mix/Resources/AppIcon.icns" "$ICONS_DIR/PliwMix.icns"
-[ -f "$PROJECT_DIR/../Pliw-Notch/Resources/AppIcon.icns" ] && cp "$PROJECT_DIR/../Pliw-Notch/Resources/AppIcon.icns" "$ICONS_DIR/PliwNotch.icns"
 
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -80,6 +77,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <true/>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>PliwSuiteModulesManifestURL</key>
+    <string>$MANIFEST_URL</string>
     <key>NSCameraUsageDescription</key>
     <string>Pliw Suite uses the camera only when Pliw Face is enabled and your Mac is locked.</string>
     <key>NSAudioCaptureUsageDescription</key>
@@ -94,6 +93,7 @@ EOF
 
 echo "🔏 Signing $APP_NAME with $SIGN_IDENTITY..."
 if security find-identity -v -p codesigning | grep -q "$SIGN_IDENTITY"; then
+  codesign --force --sign "$SIGN_IDENTITY" "$APP_BUNDLE/Contents/Frameworks/libPliwSuitePluginAPI.dylib"
   codesign --force --deep --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_ID" "$APP_BUNDLE"
 else
   echo "⚠️  $SIGN_IDENTITY not found; falling back to ad-hoc sign"
@@ -107,4 +107,4 @@ codesign --verify --deep --strict "/Applications/$APP_NAME.app"
 touch "/Applications/$APP_NAME.app"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/$APP_NAME.app" >/dev/null 2>&1 || true
 
-echo "✅ Built and installed /Applications/$APP_NAME.app"
+echo "✅ Built thin host /Applications/$APP_NAME.app ($(du -sh "/Applications/$APP_NAME.app" | awk '{print $1}'))"

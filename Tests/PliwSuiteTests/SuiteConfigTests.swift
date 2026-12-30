@@ -31,4 +31,22 @@ final class SuiteConfigTests: XCTestCase {
         let config3 = SuiteConfig(defaults: defaults)
         XCTAssertFalse(config3.isEnabled(.pliwPad))
     }
+
+    func testManifestDecodingAndChecksum() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("pliw-test-\(UUID().uuidString).bin")
+        try Data("pliw-suite-pack".utf8).write(to: tmp)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let hash = try ModuleIntegrity.sha256Hex(of: tmp)
+        XCTAssertEqual(hash.count, 64)
+
+        let info = ModulePackInfo(id: "pliw-mix", version: "0.1.0", sizeBytes: 1_572_864, sha256: hash, filename: "pliw-mix.zip")
+        XCTAssertEqual(info.formattedSize, "1.5 MB")
+
+        let manifest = ModulePackManifest(modules: [info])
+        let encoded = try JSONEncoder().encode(manifest)
+        let decoded = try JSONDecoder().decode(ModulePackManifest.self, from: encoded)
+        XCTAssertEqual(decoded.modules.count, 1)
+        XCTAssertEqual(decoded.modules[0].sha256, hash)
+    }
 }

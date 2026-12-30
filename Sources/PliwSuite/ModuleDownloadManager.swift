@@ -1,0 +1,223 @@
+import AppKit
+import Foundation
+import PliwSuiteCore
+
+@MainActor
+final class ModuleDownloadManager: ObservableObject {
+    @Published private(set) var manifest: [PliwFeatureID: ModulePackInfo] = [:]
+    @Published private(set) var states: [PliwFeatureID: ModuleInstallState] = [:]
+
+    let modulesDirectory: URL
+    private let fileManager = FileManager.default
+    private var activeTasks: [PliwFeatureID: Task<Void, Never>] = [:]
+
+    /// Local dev feed directory (checked first) and remote fallback URL.
+    private let manifestSourceURL: URL
+
+    init(modulesDirectory: URL? = nil, manifestSourceURL: URL? = nil) {
+        if let dir = modulesDirectory {
+            self.modulesDirectory = dir
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            self.modulesDirectory = appSupport.appendingPathComponent("PliwSuite/Modules", isDirectory: true)
+        }
+
+        if let explicit = manifestSourceURL {
+            self.manifestSourceURL = explicit
+        } else if let envPath = ProcessInfo.processInfo.environment["PLIW_SUITE_MODULES_URL"],
+                  let url = URL(string: envPath) {
+            self.manifestSourceURL = url
+        } else if let bundledPath = Bundle.main.object(forInfoDictionaryKey: "PliwSuiteModulesManifestURL") as? String,
+                  let url = URL(string: bundledPath) {
+            self.manifestSourceURL = url
+        } else {
+            self.manifestSourceURL = URL(string: "https://pakkawatkh.github.io/public/pliw-suite/modules/manifest.json")!
+        }
+
+        try? fileManager.createDirectory(at: self.modulesDirectory, withIntermediateDirectories: true)
+        refreshInstalledStates()
+    }
+
+    func bundleURL(for feature: PliwFeatureID) -> URL {
+        modulesDirectory.appendingPathComponent("\(feature.rawValue).bundle", isDirectory: true)
+    }
+
+    func isInstalled(_ feature: PliwFeatureID) -> Bool {
+        fileManager.fileExists(atPath: bundleURL(for: feature).path)
+    }
+
+    func installedIcon(for feature: PliwFeatureID) -> NSImage? {
+        let iconURL = bundleURL(for: feature)
+            .appendingPathComponent("Contents/Resources/AppIcon.icns")
+        guard fileManager.fileExists(atPath: iconURL.path) else { return nil }
+        return NSImage(contentsOf: iconURL)
+    }
+
+    func state(for feature: PliwFeatureID) -> ModuleInstallState {
+        states[feature] ?? (isInstalled(feature) ? .installed : .notInstalled)
+    }
+
+    func packInfo(for feature: PliwFeatureID) -> ModulePackInfo? {
+        manifest[feature]
+    }
+
+    func refreshInstalledStates() {
+        for feature in PliwFeatureID.allCases {
+            if case .downloading = states[feature] {
+                continue
+            }
+            states[feature] = isInstalled(feature) ? .installed : .notInstalled
+        }
+    }
+
+    func loadManifest() async {
+        do {
+            let data: Data
+            if manifestSourceURL.isFileURL {
+                data = try Data(contentsOf: manifestSourceURL)
+            } else {
+                let (fetched, _) = try await URLSession.shared.data(from: manifestSourceURL)
+                data = fetched
+            }
+            let decoded = try JSONDecoder().decode(ModulePackManifest.self, from: data)
+            var map: [PliwFeatureID: ModulePackInfo] = [:]
+            for item in decoded.modules {
+                if let fid = PliwFeatureID(rawValue: item.id) {
+                    map[fid] = item
+                }
+            }
+            self.manifest = map
+        } catch {
+            // Keep existing manifest if offline
+        }
+    }
+
+    func downloadModule(_ feature: PliwFeatureID) {
+        if case .downloading = state(for: feature) { return }
+        states[feature] = .downloading(progress: 0.05)
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            if self.manifest[feature] == nil {
+                await self.loadManifest()
+            }
+            guard let info = self.manifest[feature] else {
+                self.states[feature] = .failed("Manifest not found")
+                return
+            }
+
+            do {
+                let sourceURL = self.resolveDownloadURL(for: info)
+                let tmpZip = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("pliw-module-\(feature.rawValue)-\(UUID().uuidString).zip")
+                defer { try? FileManager.default.removeItem(at: tmpZip) }
+
+                if sourceURL.isFileURL {
+                    try FileManager.default.copyItem(at: sourceURL, to: tmpZip)
+                    self.states[feature] = .downloading(progress: 0.65)
+                } else {
+                    let (downloadedURL, _) = try await URLSession.shared.download(from: sourceURL)
+                    try FileManager.default.moveItem(at: downloadedURL, to: tmpZip)
+                    self.states[feature] = .downloading(progress: 0.65)
+                }
+
+                try Task.checkCancellation()
+
+                // Verify SHA-256
+                let actualHash = try ModuleIntegrity.sha256Hex(of: tmpZip)
+                guard actualHash.lowercased() == info.sha256.lowercased() else {
+                    throw NSError(
+                        domain: "PliwSuite",
+                        code: 1001,
+                        userInfo: [NSLocalizedDescriptionKey: "Checksum mismatch"]
+                    )
+                }
+                self.states[feature] = .downloading(progress: 0.85)
+
+                // Unzip into staging directory then move atomically into Modules/
+                let stageDir = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("pliw-stage-\(UUID().uuidString)", isDirectory: true)
+                try FileManager.default.createDirectory(at: stageDir, withIntermediateDirectories: true)
+                defer { try? FileManager.default.removeItem(at: stageDir) }
+
+                try await Self.runProcess("/usr/bin/ditto", arguments: ["-x", "-k", tmpZip.path, stageDir.path])
+
+                let extractedBundle = stageDir.appendingPathComponent("\(feature.rawValue).bundle")
+                guard FileManager.default.fileExists(atPath: extractedBundle.path) else {
+                    throw NSError(
+                        domain: "PliwSuite",
+                        code: 1002,
+                        userInfo: [NSLocalizedDescriptionKey: "Bundle missing in archive"]
+                    )
+                }
+
+                // Strip quarantine if any
+                _ = try? await Self.runProcess("/usr/bin/xattr", arguments: ["-dr", "com.apple.quarantine", extractedBundle.path])
+
+                let destBundle = self.bundleURL(for: feature)
+                try FileManager.default.createDirectory(at: self.modulesDirectory, withIntermediateDirectories: true)
+                if FileManager.default.fileExists(atPath: destBundle.path) {
+                    try FileManager.default.removeItem(at: destBundle)
+                }
+                try FileManager.default.moveItem(at: extractedBundle, to: destBundle)
+
+                self.states[feature] = .installed
+                self.activeTasks[feature] = nil
+            } catch is CancellationError {
+                self.states[feature] = self.isInstalled(feature) ? .installed : .notInstalled
+                self.activeTasks[feature] = nil
+            } catch {
+                self.states[feature] = .failed(error.localizedDescription)
+                self.activeTasks[feature] = nil
+            }
+        }
+        activeTasks[feature] = task
+    }
+
+    func cancelDownload(_ feature: PliwFeatureID) {
+        activeTasks[feature]?.cancel()
+        activeTasks[feature] = nil
+        states[feature] = isInstalled(feature) ? .installed : .notInstalled
+    }
+
+    func deleteModule(_ feature: PliwFeatureID) {
+        cancelDownload(feature)
+        let url = bundleURL(for: feature)
+        if fileManager.fileExists(atPath: url.path) {
+            try? fileManager.removeItem(at: url)
+        }
+        states[feature] = .notInstalled
+    }
+
+    private func resolveDownloadURL(for info: ModulePackInfo) -> URL {
+        if let explicit = info.downloadURL, let url = URL(string: explicit), url.scheme != nil {
+            return url
+        }
+        return manifestSourceURL.deletingLastPathComponent().appendingPathComponent(info.filename)
+    }
+
+    private static func runProcess(_ launchPath: String, arguments: [String]) async throws {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: launchPath)
+                proc.arguments = arguments
+                do {
+                    try proc.run()
+                    proc.waitUntilExit()
+                    if proc.terminationStatus == 0 {
+                        continuation.resume()
+                    } else {
+                        continuation.resume(throwing: NSError(
+                            domain: "PliwSuite",
+                            code: Int(proc.terminationStatus),
+                            userInfo: [NSLocalizedDescriptionKey: "Process \(launchPath) exited with \(proc.terminationStatus)"]
+                        ))
+                    }
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+}

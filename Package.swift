@@ -14,16 +14,19 @@ let package = Package(
         .library(
             name: "PliwSuiteCore",
             targets: ["PliwSuiteCore"]
+        ),
+        .library(
+            name: "PliwSuitePluginAPI",
+            type: .dynamic,
+            targets: ["PliwSuitePluginAPI"]
         )
     ],
-    dependencies: [
-        .package(path: "../Monkey-Tools"),
-        .package(path: "../Pliw-Pad"),
-        .package(path: "../Pliw-Face"),
-        .package(path: "../Pliw-Mix"),
-        .package(path: "../Pliw-Notch")
-    ],
+    dependencies: [],
     targets: [
+        .target(
+            name: "PliwSuitePluginAPI",
+            path: "Sources/PliwSuitePluginAPI"
+        ),
         .target(
             name: "PliwSuiteCore",
             path: "Sources/PliwSuiteCore"
@@ -32,17 +35,9 @@ let package = Package(
             name: "PliwSuite",
             dependencies: [
                 "PliwSuiteCore",
-                .product(name: "MonkeyTools", package: "Monkey-Tools"),
-                .product(name: "PliwClick", package: "Pliw-Pad"),
-                .product(name: "PliwFace", package: "Pliw-Face"),
-                .product(name: "PliwMix", package: "Pliw-Mix"),
-                .product(name: "PliwNotch", package: "Pliw-Notch")
+                "PliwSuitePluginAPI"
             ],
-            path: "Sources/PliwSuite",
-            linkerSettings: [
-                .linkedFramework("MultitouchSupport"),
-                .unsafeFlags(["-F/System/Library/PrivateFrameworks"])
-            ]
+            path: "Sources/PliwSuite"
         ),
         .testTarget(
             name: "PliwSuiteTests",
