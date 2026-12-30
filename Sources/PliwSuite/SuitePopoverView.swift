@@ -9,29 +9,23 @@ struct SuitePopoverView: View {
     let onClosePopover: () -> Void
     let onQuit: () -> Void
 
+    @State private var isManagingPacks = false
+    @State private var pendingDeleteFeature: PliwFeatureID?
+
     var body: some View {
         let lang = config.language
         VStack(spacing: 0) {
-            header(lang: lang)
-            Divider()
-            ScrollView {
-                VStack(spacing: 8) {
-                    if let err = manager.lastLoadError {
-                        Text(err)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 4)
-                    }
-                    ForEach(PliwFeatureID.allCases) { feature in
-                        featureRow(feature, lang: lang)
-                    }
-                }
-                .padding(12)
+            if isManagingPacks {
+                manageHeader(lang: lang)
+                Divider()
+                managePacksBody(lang: lang)
+            } else {
+                header(lang: lang)
+                Divider()
+                mainBody(lang: lang)
+                Divider()
+                footer(lang: lang)
             }
-            .frame(maxHeight: 380)
-            Divider()
-            footer(lang: lang)
         }
         .frame(width: 356)
         .onAppear {
@@ -41,6 +35,27 @@ struct SuitePopoverView: View {
                 await downloader.loadManifest()
             }
         }
+    }
+
+    // MARK: - Main View
+
+    private func mainBody(lang: SuiteLanguage) -> some View {
+        ScrollView {
+            VStack(spacing: 8) {
+                if let err = manager.lastLoadError {
+                    Text(err)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                }
+                ForEach(PliwFeatureID.allCases) { feature in
+                    featureRow(feature, lang: lang)
+                }
+            }
+            .padding(12)
+        }
+        .frame(maxHeight: 380)
     }
 
     private func header(lang: SuiteLanguage) -> some View {
@@ -90,23 +105,7 @@ struct SuitePopoverView: View {
         )
 
         return HStack(spacing: 10) {
-            if let appIcon = downloader.installedIcon(for: feature) {
-                Image(nsImage: appIcon)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 28, height: 28)
-                    .opacity(isOn.wrappedValue ? 1.0 : 0.6)
-            } else {
-                Image(systemName: feature.iconName)
-                    .font(.system(size: 15, weight: .medium))
-                    .frame(width: 28, height: 28)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7)
-                            .fill(Color.secondary.opacity(0.12))
-                    )
-                    .foregroundStyle(.secondary)
-            }
+            featureIcon(feature, dimmed: !isOn.wrappedValue)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(feature.title(lang: lang))
@@ -179,16 +178,6 @@ struct SuitePopoverView: View {
                     )
                 }
 
-                Button {
-                    manager.deleteFeature(feature)
-                } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
-                .help(SuiteL10n.t("ลบแพตช์", "Remove pack", lang: lang))
-
                 Toggle("", isOn: isOn)
                     .toggleStyle(.switch)
                     .controlSize(.small)
@@ -204,7 +193,7 @@ struct SuitePopoverView: View {
     }
 
     private func footer(lang: SuiteLanguage) -> some View {
-        HStack {
+        HStack(spacing: 10) {
             Toggle(
                 SuiteL10n.t("เปิดตอนเปิดเครื่อง", "Launch at login", lang: lang),
                 isOn: Binding(
@@ -223,7 +212,19 @@ struct SuitePopoverView: View {
             .controlSize(.mini)
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
+
             Spacer()
+
+            Button {
+                pendingDeleteFeature = nil
+                isManagingPacks = true
+            } label: {
+                Text(SuiteL10n.t("จัดการแพตช์", "Manage", lang: lang))
+                    .font(.system(size: 11.5, weight: .medium))
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+
             Button(SuiteL10n.t("ปิดแอป", "Quit", lang: lang)) {
                 onQuit()
             }
@@ -233,5 +234,192 @@ struct SuitePopoverView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
+    }
+
+    // MARK: - Manage Packs View (Safe Delete + 2-Option Confirm)
+
+    private func manageHeader(lang: SuiteLanguage) -> some View {
+        HStack(spacing: 8) {
+            Button {
+                pendingDeleteFeature = nil
+                isManagingPacks = false
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(SuiteL10n.t("กลับ", "Back", lang: lang))
+                        .font(.system(size: 12, weight: .medium))
+                }
+            }
+            .buttonStyle(.borderless)
+
+            Spacer()
+
+            Text(SuiteL10n.t("จัดการแพตช์", "Manage Packs", lang: lang))
+                .font(.system(size: 13, weight: .semibold))
+
+            Spacer()
+
+            Text(downloader.totalInstalledSizeFormatted())
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private func managePacksBody(lang: SuiteLanguage) -> some View {
+        let installedFeatures = PliwFeatureID.allCases.filter { downloader.isInstalled($0) }
+
+        return VStack(spacing: 0) {
+            if let target = pendingDeleteFeature {
+                deleteConfirmationCard(for: target, lang: lang)
+                    .padding(12)
+            } else if installedFeatures.isEmpty {
+                VStack(spacing: 6) {
+                    Image(systemName: "shippingbox")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.secondary)
+                    Text(SuiteL10n.t("ยังไม่มีแพตช์ที่ติดตั้ง", "No packs installed", lang: lang))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 36)
+            } else {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(installedFeatures) { feature in
+                            HStack(spacing: 10) {
+                                featureIcon(feature, dimmed: false)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(feature.title(lang: lang))
+                                        .font(.system(size: 13, weight: .medium))
+                                    Text(downloader.formattedInstalledSize(for: feature))
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button {
+                                    pendingDeleteFeature = feature
+                                } label: {
+                                    Text(SuiteL10n.t("ลบ", "Remove", lang: lang))
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .fill(Color(nsColor: .controlBackgroundColor).opacity(0.6))
+                            )
+                        }
+                    }
+                    .padding(12)
+                }
+                .frame(maxHeight: 340)
+            }
+        }
+    }
+
+    private func deleteConfirmationCard(for feature: PliwFeatureID, lang: SuiteLanguage) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                featureIcon(feature, dimmed: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(
+                        SuiteL10n.t(
+                            "ลบ \(feature.title(lang: lang))?",
+                            "Remove \(feature.title(lang: lang))?",
+                            lang: lang
+                        )
+                    )
+                    .font(.system(size: 13.5, weight: .semibold))
+                    Text(
+                        SuiteL10n.t(
+                            "เลือกวิธีจัดการข้อมูลที่เคยตั้งค่าไว้",
+                            "Choose what to do with saved settings",
+                            lang: lang
+                        )
+                    )
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                }
+            }
+
+            VStack(spacing: 8) {
+                Button {
+                    manager.deleteFeature(feature, clearData: false)
+                    pendingDeleteFeature = nil
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(SuiteL10n.t("ลบแพตช์ (เก็บการตั้งค่าไว้)", "Remove pack (keep settings)", lang: lang))
+                            .font(.system(size: 12, weight: .semibold))
+                        Text(SuiteL10n.t("คืนพื้นที่ดิสก์ แต่เก็บค่าเดิมไว้เผื่อโหลดกลับมาใช้", "Free disk space, keep preferences for later", lang: lang))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    manager.deleteFeature(feature, clearData: true)
+                    pendingDeleteFeature = nil
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(SuiteL10n.t("ลบแพตช์และล้างข้อมูลทั้งหมด", "Remove pack & clear all data", lang: lang))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.red)
+                        Text(SuiteL10n.t("ลบทั้งแพตช์ การตั้งค่า และแคชของฟีเจอร์นี้", "Delete pack, preferences, and cached data", lang: lang))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    pendingDeleteFeature = nil
+                } label: {
+                    Text(SuiteL10n.t("ยกเลิก", "Cancel", lang: lang))
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderless)
+                .padding(.top, 2)
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.8))
+        )
+    }
+
+    @ViewBuilder
+    private func featureIcon(_ feature: PliwFeatureID, dimmed: Bool) -> some View {
+        if let appIcon = downloader.installedIcon(for: feature) {
+            Image(nsImage: appIcon)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 28, height: 28)
+                .opacity(dimmed ? 0.6 : 1.0)
+        } else {
+            Image(systemName: feature.iconName)
+                .font(.system(size: 15, weight: .medium))
+                .frame(width: 28, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(Color.secondary.opacity(0.12))
+                )
+                .foregroundStyle(.secondary)
+        }
     }
 }

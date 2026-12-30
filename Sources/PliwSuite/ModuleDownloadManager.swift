@@ -53,6 +53,48 @@ final class ModuleDownloadManager: ObservableObject {
         return NSImage(contentsOf: iconURL)
     }
 
+    func installedSizeBytes(for feature: PliwFeatureID) -> Int64 {
+        let url = bundleURL(for: feature)
+        guard fileManager.fileExists(atPath: url.path) else { return 0 }
+        return Self.directorySizeBytes(at: url)
+    }
+
+    func formattedInstalledSize(for feature: PliwFeatureID) -> String {
+        Self.formatBytes(installedSizeBytes(for: feature))
+    }
+
+    func totalInstalledSizeFormatted() -> String {
+        let total = PliwFeatureID.allCases.reduce(Int64(0)) { $0 + installedSizeBytes(for: $1) }
+        return Self.formatBytes(total)
+    }
+
+    private static func directorySizeBytes(at url: URL) -> Int64 {
+        guard let enumerator = FileManager.default.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return 0 }
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            if let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+               values.isRegularFile == true,
+               let size = values.fileSize {
+                total += Int64(size)
+            }
+        }
+        return total
+    }
+
+    private static func formatBytes(_ bytes: Int64) -> String {
+        if bytes <= 0 { return "0 MB" }
+        let mb = Double(bytes) / (1024.0 * 1024.0)
+        if mb >= 1.0 {
+            return String(format: "%.1f MB", mb)
+        }
+        let kb = max(1, Int((Double(bytes) / 1024.0).rounded()))
+        return "\(kb) KB"
+    }
+
     func state(for feature: PliwFeatureID) -> ModuleInstallState {
         states[feature] ?? (isInstalled(feature) ? .installed : .notInstalled)
     }

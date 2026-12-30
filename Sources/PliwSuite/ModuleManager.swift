@@ -61,12 +61,56 @@ final class ModuleManager: ObservableObject {
         refreshStats()
     }
 
-    func deleteFeature(_ feature: PliwFeatureID) {
+    func deleteFeature(_ feature: PliwFeatureID, clearData: Bool = false) {
         config.setEnabled(feature, false)
         stopModule(feature)
         loadedBundles.removeValue(forKey: feature)
         downloader.deleteModule(feature)
+        if clearData {
+            clearModuleUserData(for: feature)
+        }
         refreshStats()
+    }
+
+    private func clearModuleUserData(for feature: PliwFeatureID) {
+        let defaults = UserDefaults.standard
+        let allKeys = Array(defaults.dictionaryRepresentation().keys)
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+
+        switch feature {
+        case .monkeyTools:
+            for key in allKeys where key.hasPrefix("app_") || key.hasPrefix("monkeyTools") {
+                defaults.removeObject(forKey: key)
+            }
+            if let dir = appSupport?.appendingPathComponent("MonkeyTools", isDirectory: true) {
+                try? FileManager.default.removeItem(at: dir)
+            }
+        case .pliwPad:
+            let exactPadKeys: Set<String> = ["appLanguage", "isEnabled"]
+            for key in allKeys where exactPadKeys.contains(key)
+                || key.hasPrefix("pliwClick")
+                || key.hasPrefix("edgeSlide")
+                || key.hasPrefix("drawGesture")
+                || key.hasPrefix("autoscroll")
+                || key.hasPrefix("middleClick") {
+                defaults.removeObject(forKey: key)
+            }
+        case .pliwFace:
+            for key in allKeys where key.hasPrefix("com.local.pliw-face") || key.hasPrefix("pliwFace") {
+                defaults.removeObject(forKey: key)
+            }
+            if let dir = appSupport?.appendingPathComponent("PliwFace", isDirectory: true) {
+                try? FileManager.default.removeItem(at: dir)
+            }
+        case .pliwMix:
+            for key in allKeys where key.hasPrefix("pliw_mix.") || key.hasPrefix("pliwMix") {
+                defaults.removeObject(forKey: key)
+            }
+        case .pliwNotch:
+            for key in allKeys where key.hasPrefix("pliwNotch.") {
+                defaults.removeObject(forKey: key)
+            }
+        }
     }
 
     func stopAllModules() {
