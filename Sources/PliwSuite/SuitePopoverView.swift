@@ -40,8 +40,8 @@ struct SuitePopoverView: View {
                     .font(.system(size: 14, weight: .semibold))
                 Text(
                     SuiteL10n.t(
-                        "เปิดอยู่ \(manager.activeCount)/\(PliwFeatureID.allCases.count) โมดูล • RAM \(String(format: "%.1f", manager.memoryMB)) MB",
-                        "\(manager.activeCount)/\(PliwFeatureID.allCases.count) active • RAM \(String(format: "%.1f", manager.memoryMB)) MB",
+                        "เปิดอยู่ \(manager.activeCount)/\(PliwFeatureID.allCases.count) • \(Int(manager.memoryMB.rounded())) MB",
+                        "\(manager.activeCount)/\(PliwFeatureID.allCases.count) on • \(Int(manager.memoryMB.rounded())) MB",
                         lang: lang
                     )
                 )
@@ -97,7 +97,11 @@ struct SuitePopoverView: View {
                         .font(.system(size: 12))
                 }
                 .buttonStyle(.borderless)
-                .help(SuiteL10n.t("ตั้งค่า / เปิดหน้าต่าง", "Open settings / controls", lang: lang))
+                .help(
+                    feature == .pliwMix
+                        ? SuiteL10n.t("ตัวปรับเสียง", "Mixer", lang: lang)
+                        : SuiteL10n.t("ตั้งค่า", "Settings", lang: lang)
+                )
             }
 
             Toggle("", isOn: isOn)
@@ -115,11 +119,8 @@ struct SuitePopoverView: View {
 
     private func footer(lang: SuiteLanguage) -> some View {
         HStack {
-            Text(SuiteL10n.t("ฟีเจอร์ที่ปิดจะไม่ใช้ RAM", "Disabled modules use zero idle RAM", lang: lang))
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
             Spacer()
-            Button(SuiteL10n.t("ออก", "Quit", lang: lang)) {
+            Button(SuiteL10n.t("ปิดแอป", "Quit", lang: lang)) {
                 onQuit()
             }
             .buttonStyle(.borderless)

@@ -31,16 +31,16 @@ public enum PliwFeatureID: String, CaseIterable, Identifiable, Codable, Sendable
 
     public func subtitle(lang: SuiteLanguage) -> String {
         switch (self, lang) {
-        case (.monkeyTools, .th): return "ประวัติคลิปบอร์ด, แปลภาษา และอีโมจิ"
-        case (.monkeyTools, .en): return "Clipboard history, translator & emoji"
-        case (.pliwPad, .th): return "ขอบ Trackpad, คลิกกลาง & Autoscroll"
-        case (.pliwPad, .en): return "Trackpad edge sliders, middle-click & autoscroll"
-        case (.pliwFace, .th): return "ปลดล็อก Mac ด้วยใบหน้าแบบออฟไลน์"
-        case (.pliwFace, .en): return "On-device face unlock"
-        case (.pliwMix, .th): return "ปรับระดับเสียงแยกแต่ละแอป"
-        case (.pliwMix, .en): return "Per-app audio volume mixer"
-        case (.pliwNotch, .th): return "Finder ด่วน, ถาดพักไฟล์ & AirDrop บน Notch"
-        case (.pliwNotch, .en): return "Notch express Finder, file shelf & AirDrop"
+        case (.monkeyTools, .th): return "คลิปบอร์ด แปลภาษา อีโมจิ"
+        case (.monkeyTools, .en): return "Clipboard, translate, emoji"
+        case (.pliwPad, .th): return "แทร็กแพด คลิกกลาง"
+        case (.pliwPad, .en): return "Trackpad & middle-click"
+        case (.pliwFace, .th): return "สแกนหน้าปลดล็อก"
+        case (.pliwFace, .en): return "Face unlock"
+        case (.pliwMix, .th): return "เสียงแยกแอป"
+        case (.pliwMix, .en): return "App volume"
+        case (.pliwNotch, .th): return "พักไฟล์ & Finder"
+        case (.pliwNotch, .en): return "Shelf & Finder"
         }
     }
 }
