@@ -24,6 +24,15 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 
 cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/$EXEC_NAME"
 
+# Generate AppIcon.icns if missing, then copy into bundle
+if [ ! -f "$PROJECT_DIR/Resources/AppIcon.icns" ] && [ -f "$PROJECT_DIR/scripts/generate_icon.swift" ]; then
+  echo "🎨 Generating AppIcon.icns..."
+  swift "$PROJECT_DIR/scripts/generate_icon.swift" "$PROJECT_DIR/Resources/AppIcon.icns"
+fi
+if [ -f "$PROJECT_DIR/Resources/AppIcon.icns" ]; then
+  cp "$PROJECT_DIR/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+fi
+
 # Compile ArcFaceFP16.mlpackage from Pliw-Face if present
 MLPACKAGE="$PROJECT_DIR/../Pliw-Face/Resources/ArcFaceFP16.mlpackage"
 if [ -d "$MLPACKAGE" ]; then
@@ -49,6 +58,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>$EXEC_NAME</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -93,5 +104,7 @@ echo "📦 Installing to /Applications/$APP_NAME.app..."
 rm -rf "/Applications/$APP_NAME.app"
 cp -R "$APP_BUNDLE" "/Applications/$APP_NAME.app"
 codesign --verify --deep --strict "/Applications/$APP_NAME.app"
+touch "/Applications/$APP_NAME.app"
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/$APP_NAME.app" >/dev/null 2>&1 || true
 
 echo "✅ Built and installed /Applications/$APP_NAME.app"

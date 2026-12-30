@@ -33,9 +33,17 @@ struct SuitePopoverView: View {
 
     private func header(lang: SuiteLanguage) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: "square.grid.2x2.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.tint)
+            if let appIcon = NSApp.applicationIconImage {
+                Image(nsImage: appIcon)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 28, height: 28)
+            } else {
+                Image(systemName: "square.grid.2x2.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.tint)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Pliw Suite")
                     .font(.system(size: 14, weight: .semibold))
