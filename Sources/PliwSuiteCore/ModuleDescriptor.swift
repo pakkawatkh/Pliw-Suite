@@ -35,7 +35,7 @@ public enum PliwFeatureID: String, CaseIterable, Identifiable, Codable, Sendable
         case .pliwPad: return "Pliw Pad"
         case .pliwFace: return "Pliw Face"
         case .pliwMix: return "Pliw Mix"
-        case .pliwNotch: return "Pliw Notch"
+        case .pliwNotch: return "Pliw Shelf"
         }
     }
 

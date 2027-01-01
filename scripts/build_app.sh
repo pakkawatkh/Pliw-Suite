@@ -84,9 +84,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>NSAudioCaptureUsageDescription</key>
     <string>Pliw Suite captures per-app system audio only when Pliw Mix is enabled.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>Pliw Suite interacts with Finder only when Pliw Notch Finder actions are used.</string>
+    <string>Pliw Suite interacts with Finder only when Pliw Shelf Finder actions are used.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Pliw Suite accesses Photos only when you open the Photos tab in Pliw Notch.</string>
+    <string>Pliw Suite accesses Photos only when you open the Photos tab in Pliw Shelf.</string>
 </dict>
 </plist>
 EOF
