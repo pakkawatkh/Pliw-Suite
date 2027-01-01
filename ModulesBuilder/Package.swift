@@ -19,7 +19,7 @@ let package = Package(
         .package(path: "../../Pliw-Pad"),
         .package(path: "../../Pliw-Face"),
         .package(path: "../../Pliw-Mix"),
-        .package(path: "../../Pliw-Notch")
+        .package(path: "../../Pliw-Shelf")
     ],
     targets: [
         .target(
@@ -62,7 +62,7 @@ let package = Package(
             name: "PliwNotchPlugin",
             dependencies: [
                 .product(name: "PliwSuitePluginAPI", package: "Pliw-Suite"),
-                .product(name: "PliwNotch", package: "Pliw-Notch")
+                .product(name: "PliwNotch", package: "Pliw-Shelf")
             ],
             path: "Sources/PliwNotchPlugin"
         )

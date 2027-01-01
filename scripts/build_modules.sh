@@ -88,7 +88,7 @@ build_bundle "monkey-tools" "MonkeyToolsPlugin" "MonkeyToolsPluginEntry" "$PROJE
 build_bundle "pliw-pad"     "PliwPadPlugin"     "PliwPadPluginEntry"     "$PROJECT_DIR/../Pliw-Pad/Resources/AppIcon.icns"
 build_bundle "pliw-face"    "PliwFacePlugin"    "PliwFacePluginEntry"    "$PROJECT_DIR/../Pliw-Face/Resources/AppIcon.icns" "$PROJECT_DIR/../Pliw-Face/Resources/ArcFaceFP16.mlpackage"
 build_bundle "pliw-mix"     "PliwMixPlugin"     "PliwMixPluginEntry"     "$PROJECT_DIR/../Pliw-Mix/Resources/AppIcon.icns"
-build_bundle "pliw-notch"   "PliwNotchPlugin"   "PliwNotchPluginEntry"   "$PROJECT_DIR/../Pliw-Notch/Resources/AppIcon.icns"
+build_bundle "pliw-notch"   "PliwNotchPlugin"   "PliwNotchPluginEntry"   "$PROJECT_DIR/../Pliw-Shelf/Resources/AppIcon.icns"
 
 # Generate manifest.json with real byte sizes, SHA-256 checksums, and optional remote downloadURL
 BASE_URL="${MODULES_BASE_URL:-https://github.com/pakkawatkh/Pliw-Suite/releases/download/modules-v${VERSION}}"
